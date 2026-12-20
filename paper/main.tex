@@ -1,0 +1,500 @@
+
+\documentclass{article}
+\usepackage[preprint,nonatbib]{neurips_2026}
+\usepackage{amsmath,amssymb,amsthm,booktabs,graphicx,hyperref}
+\hypersetup{hidelinks}
+\newcommand{\F}{\mathbb F}
+\newtheorem{proposition}{Proposition}
+\title{When Does Recoding an Auxiliary Label Accelerate Generalization?}
+\author{Josef Sarfati Korich and Xingru Huang\\Columbia University, COMS 4776, Group 20}
+\begin{document}
+\maketitle
+\begin{abstract}
+Can relabeling one task help a network learn another sooner? Each product in the finite field $\F_{49}$ has two coordinates. We score the second and also train the network to predict the first or the difference between the two. Both encodings carry the same information. A Hadamard MLP, which multiplies learned features entry by entry, reached 95\% target test accuracy sooner with the difference in all ten paired runs. Median updates fell 56\%, from 23,250 to 10,250. By 100,000 updates the gap was just 0.25 percentage points. An additive MLP and a Transformer gained little over 20,000 updates. We chose the difference for its shorter formula. In a follow-up, two formulas tied for the fewest products. Both beat the original at 500 updates on all ten fresh seeds, even though one used only cross terms.
+\end{abstract}
+\section{Introduction}
+Suppose we give a network half of a multiplication table and ask it to fill in the rest. At some point it gets every entry we gave it right. We might expect it to do fairly well on the missing half by then, since the same rule generated both halves. Often it does not. Networks trained on arithmetic tables can fit their training examples long before they generalize to new ones~\cite{power}. We would like to know what shortens the wait.
+
+We study one inexpensive option. Each answer in our table consists of two numbers. We care about predicting the second, but the first comes free with every training example, and we can ask for it too. Both predictions draw on the same features, so this \emph{auxiliary task} could help with the number we care about. There is some freedom in how we pose that task. Consider three problems whose answers are $(3,1)$, $(3,2)$ and $(4,2)$. If we ask for the first number, the first two problems belong together. If we ask for the difference, the first and third belong together, since $3-1=4-2$. We can always recover the first number by adding the second back. Yet we have changed which examples the network gets rewarded for treating alike. We call this \emph{recoding} the auxiliary label (Fig.~\ref{fig:overview}).
+
+Why try subtraction in the first place? Our Hadamard multilayer perceptron (MLP) learns a list of features for each input and multiplies the lists entry by entry. Subtraction cancels two of the four products in our main formula. The original formula shares three products with the target, and the shorter one keeps just one of them. We thought the network might learn that one product sooner with less around it.
+
+Subtraction might simply make the extra question easier. To see whether it also helped on the question we cared about, we scored only the second number. With subtraction the network reached 95\% test accuracy first in all ten paired runs, taking a median of 10,250 updates instead of 23,250. By 100,000 updates the two were a quarter of a point apart, and two other architectures gained little.
+
+We then asked whether our reason for choosing the shorter formula was the right one. Picking the formula with the fewest products won four of our first seven comparisons, but counting products failed to rank the alternatives. To change which products appear without changing how many, we built a variant of the table where two formulas tie for shortest and gave three networks a different extra question each (Section~5). In one run all three had all 1,200 training answers right by update 200. At update 700, one still missed 397 of the 638 pairs it had never seen in either order. Another missed just nine. All three started from the same weights and saw the same examples in the same order.
+
+We isolate the effect of an auxiliary label with the inputs and the scored output fixed, give a rule that picks the label from the multiplication law before training, and test why it works with a tie experiment that separates how many products a label has from which ones.
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=.82\linewidth]{figures/overview.pdf}
+\caption{Only the auxiliary labels change in the main comparison. Both heads learn from the same hidden features. Blocking the dashed path gives the shared layers the target-only update.}\label{fig:overview}\end{figure}
+\section{Related work}
+\textbf{What happens during the wait?} Power et al.~\cite{power} called the late jump in test accuracy \emph{grokking}. One way to study it is to follow the representations as they form~\cite{liu}. Another is to track the size of the weights as the network moves between memorization and generalization~\cite{omnigrok}.
+
+For modular addition, Nanda et al.~\cite{nanda} traced how a Transformer combines frequencies to compute the sum. Gromov~\cite{gromov} constructed weights for two-layer networks that solve modular arithmetic tasks. Chughtai et al.~\cite{chughtai} found that networks trained on group operations use representations of the group. We ask how soon a network can generalize when we change one of the answers it learns along the way.
+
+\textbf{Multiplication beyond groups.} Tikeng Notsawo et al.~\cite{fda} studied multiplication in finite-dimensional algebras, including noncommutative ones. They examined how the rank and sparsity of the multiplication tensor relate to generalization. A basis change there alters inputs and outputs together. We fix the inputs and the scored output.
+
+\textbf{Choosing the extra task.} Output codes let us pose a classification problem as a collection of simpler predictions~\cite{ecoc}. When predictions share features, training one can help another~\cite{caruana}. For instance, Jaderberg et al.~\cite{unreal} trained agents to predict rewards alongside their main task.
+
+Standley et al.~\cite{standley} grouped cooperating tasks in the same network and separated competing ones. Du et al.~\cite{du} used the angle between gradients to adjust how much the auxiliary task contributes during training. We use the multiplication rule to group examples before training and hold the loss weights fixed.
+
+\section{Problem and method}
+\subsection{From the whole answer to one coordinate}
+Our reproduction study covered six algebras and 21 bases per algebra, following Tikeng Notsawo et al.~\cite{fda} (Table~\ref{tab:methods}). We scored both coordinates together. A change of basis could alter both inputs and outputs, so it was hard to tell which prediction got easier. We fixed the inputs and one output to isolate the effect of changing the other.
+
+Our main table, $\F_{49}$, has $49^2=2,401$ ordered pairs. Each answer has two coordinates modulo seven.
+
+In general, each operand has $n$ coordinates modulo a prime $p$. Multiplication is bilinear, meaning it is linear in either operand when we fix the other. Thus $z_i=u^\top M_i v$ for $u,v\in\F_p^n$, with $M_i$ giving the coefficients for coordinate $i$.
+
+Two classifiers, or heads, share the learned features. One predicts the last coordinate $z_T$. The other predicts $f_k=z_0-kz_T$, giving the first coordinate at $k=0$ and the difference at $k=1$. Adding $kz_T$ back recovers $z_0$ for any $k\in\F_p$.
+
+\subsection{Choosing a label before training}
+Training a network for every $k$ would spend much of the time we hope to save. We use the multiplication rule instead. A Hadamard layer takes learned features such as $(2,3)$ and $(4,5)$ and computes $(2,3)\odot(4,5)=(8,15)$. Either head can help it learn a product that both need. We thought the shortest formula might teach those products sooner, so we choose
+\begin{equation}
+ k^*\in\arg\min_{k\in\F_p}\|M_0-kM_T\|_0,
+ \label{eq:predictor}
+\end{equation}
+where $\|\cdot\|_0$ counts nonzero entries modulo $p$. Checking all $p$ choices costs $O(pn^2)$ field operations. We can do this before training because we know the multiplication law. Otherwise one could first fit a bilinear map to the training pairs.
+
+\subsection{Why subtraction removes two terms}
+In $\F_{p^2}$ we write numbers as $a+bx$, where $x^2=r$ and $r$ is a nonsquare modulo the odd prime $p$. To see how the same products arise in both outputs, shift the first input coordinate by $t$ times the second. We fix this shift, called a shear, throughout each comparison. Multiplying $(a+tb+bx)(c+td+dx)$ gives the target and recoded label
+\begin{align}
+ z_T&=ad+bc+2tbd,\\
+ f_k&=ac+(t-k)(ad+bc)+(r+t^2-2tk)bd.
+\end{align}
+\begin{proposition}
+For this family, $k=t$ uniquely minimizes the monomial count of $f_k$. All $f_k$ have rank-two bilinear matrices and identical full-domain label histograms.
+\end{proposition}
+\begin{proof}
+For $k=t$, the cross terms vanish and $r-t^2\ne0$, leaving exactly two monomials. Otherwise $ac,ad,bc$ are nonzero terms. The coefficient matrix has determinant $r-k^2\ne0$. For every nonzero first operand, its linear functional on the second operand takes each value exactly $p$ times. The zero operand contributes $p^2$ zeros. Hence the full-domain histogram is independent of $k$.
+\end{proof}
+
+\begin{table}[htbp]\centering\small
+\caption{The complete intervention in $\F_{49}$ with $r=3,t=1$. All arithmetic is modulo seven.}
+\begin{tabular}{lll}\toprule
+ & Original ($k=0$) & Recoded ($k=1$)\\\midrule
+Operands & $(a,b),(c,d)$ & $(a,b),(c,d)$\\
+Scored target & $ad+bc+2bd$ & $ad+bc+2bd$\\
+\textbf{Auxiliary label} & $ac+ad+bc+4bd$ & $ac+2bd$\\
+Recover $z_0$ & $f_0$ & $f_1+z_T$\\\bottomrule
+\end{tabular}\label{tab:example}\end{table}
+In Table~\ref{tab:example}, the original formula already shares all three of the target's products. Subtraction leaves just one in common, $bd$. We thought $bd$ might be easier to learn when paired only with $ac$. The network can multiply mixtures of coordinates, though, so we also looked for evidence of $bd$ in the learned features (Section~5).
+
+\subsection{Networks and training objective}
+For each operand we join two 32-dimensional coordinate embeddings. Our MLPs combine the resulting vectors $e_u,e_v\in\mathbb R^{64}$ in different ways,
+\begin{equation}
+ h_A=\mathrm{ReLU}(W_2\mathrm{ReLU}(W_1[e_u;e_v])),\quad
+ h_M=\mathrm{ReLU}(W_2((Ae_u)\odot(Be_v))).
+\end{equation}
+The additive MLP concatenates the vectors, $[e_u;e_v]$. The Hadamard MLP multiplies features ($\odot$). Our Transformer uses attention between two operand tokens. Each model has about 35,000 parameters (Appendix~C).
+
+If $\ell$ denotes cross-entropy and $\widehat z_T,\widehat f_k$ denote the respective vectors of logits, the two-head objective is
+\[
+ L=\tfrac12\ell(\widehat z_T,z_T)+\tfrac12\ell(\widehat f_k,f_k).
+\]
+Solo training drops the second term and keeps the factor $1/2$ on the first.
+\section{Experiments}
+\subsection{Setup}
+\textbf{What counts as a new problem?} We drew 1,200 training pairs at random and tested on the remaining 1,201. Just 638 distinct pairs already determine the bilinear rule (Appendix~A). A network could still get $(u,v)$ right simply because it saw $(v,u)$ during training. We therefore scored a second test set by dropping those reversals and weighting the remaining rows equally.
+
+We also tried keeping both orders together from the start. We trained on 24 diagonal pairs and both orders of 588 other pairs. This removes the shortcut, though it also changes what the network sees during training.
+
+\textbf{Training.} We used AdamW (learning rate .01, weight decay 1, $\beta=(.9,.99)$), with batches of 1,024 and a final partial batch. Each update is one optimizer step. We chose the run lengths in advance and checked when accuracy crossed each threshold afterwards.
+
+\textbf{Reading the results.} A seed fixes the split, starting weights and batch order within each architecture. We subtract target test accuracies within each pair and report the median across seeds, usually at 2,000 updates (2k). At ceiling, accuracy is 100\%. We drop ties in two-sided exact sign tests. For each group of planned comparisons (a primary family), Holm's correction limits the chance of any false positive in that group. Curves and comparisons with the best alternative are exploratory.
+
+\begin{table}[htbp]\centering\small
+\caption{Supervision conditions in the main $\F_{49}$ task. Every condition predicts the same target $z_T$ with loss weight $1/2$. Shuffled labels are permuted only within the training set. Figures and tables use the codes.}
+\label{tab:arms}
+\begin{tabular}{llll}\toprule
+Condition & Code & Auxiliary label / gradient & Purpose\\\midrule
+Original & C0 & $z_0$, normal gradient & Original joint supervision\\
+Recoded & C1 & $z_0-z_T$, normal gradient & Recoded joint supervision\\
+Solo & S & No auxiliary loss & Target-only baseline\\
+Blocked & D0 / D1 & C0 / C1, gradient blocked & Verify shared-update baseline\\
+Shuffled & R0 / R1 & Shuffled C0 / C1 labels & Test whether label structure matters\\\bottomrule
+\end{tabular}\end{table}
+\subsection{Accuracy on the unchanged target}
+In our first five runs, switching to the difference helped every time, by 26.3--42.6 pp. We repeated the comparison on ten seeds with the controls in Table~\ref{tab:arms}. Recoded won all ten pairs (median $+30.81$ pp, interval $[26.14,35.97]$, raw sign $p=.00195$).
+
+How much of that lead came from seeing the operands in reverse? Removing reversals at test time left a gain of 28.86 pp. Keeping both orders together from the start reduced it to 13.95 pp, still positive on all ten seeds. A separate implementation on fresh seeds gave 27.64 pp overall and 25.85 pp on pairs unseen in either order.
+
+Recoded might also look good if the original label actively hurt learning. To check, we dropped the extra task altogether. On fresh seeds Recoded beat this target-only network (Solo) by 31.56 pp (Table~\ref{tab:causal}).
+
+We also let the auxiliary head learn while blocking its gradient at the shared layers. With separate output rows and coordinatewise AdamW updates, this gives Solo's target update in exact arithmetic. The two blocked runs agreed throughout. Solo matched them on nine seeds and on replay of the tenth (Appendix~C).
+
+
+\begin{table}[htbp]\centering\small
+\caption{Median paired gains in target test accuracy (pp) at 2k. Row 3 subtracts the recoding gain with shuffled labels from the gain with intact labels. We apply Holm correction separately to rows 1--2 and 3--4. Row 5 stands alone. Row 2 has one tie. See Appendix~D for intervals.}
+\begin{tabular}{lrrrr}\toprule Contrast & Gain & Median interval & Wins & $p$\\\midrule
+Recoded vs. its blocked version & 31.81 & $[26.14, 39.63]$ & 10/10 & .0039\\
+Original vs. its blocked version & 1.25 & $[-0.75, 4.25]$ & 7/10 & .1797\\
+Recoding gain, intact vs. shuffled & 27.81 & $[21.23, 60.20]$ & 10/10 & .0039\\
+Recoded vs. Solo (fresh seeds) & 31.56 & $[25.98, 66.53]$ & 10/10 & .0039\\
+Recoded vs. Original, grouped & 13.95 & $[11.16, 60.45]$ & 10/10 & .0020\\\bottomrule\end{tabular}
+\label{tab:causal}\end{table}
+\subsection{Does the other network catch up?}
+\begin{figure}[htbp]\centering
+\includegraphics[width=.86\linewidth]{figures/horizon.pdf}
+\caption{Long replays, 217 evaluations per run. A shows marginal medians and B the median paired gain. Bands span the 10th--90th percentiles across ten seeds.}
+\label{fig:horizon}\end{figure}
+After 2k updates Recoded led by 30.81 pp. At our planned stopping point of 20k, the lead was down to 4.12 pp (9/10 wins, raw $p=.0215$). We reran the same seeds for 100k updates. The gap in these longer runs fell from 32.26 pp at 2k to just 0.25 pp at 100k (6/10 wins, raw $p=.754$). Both still beat Solo by over 57 pp (Fig.~\ref{fig:horizon}).
+
+The two curves tell a different story if we ask how long we had to wait for 95\% accuracy. Original needed a median of 23,250 updates and Recoded needed 10,250, a reduction of 56\%. Recoded got there first in all ten pairs. Solo never did.
+
+A single lucky evaluation could count as a crossing. So we asked for three in a row. Recoded still won every pair, saving a median of 11,750 updates. The ordering also held at 80\% and 90\% (Fig.~\ref{fig:speed_scale}). We count optimizer updates throughout. Wall-clock savings could differ.
+
+Averaged over the first 20k updates of the long runs, the median lead was 22.06 pp. Over the remaining 80k it was 1.16 pp (Appendix~D).
+
+\subsection{How much of the larger table does the network need?}
+Training longer gave the slower network time to catch up. We wondered whether giving it more examples might do the same. We chose $\F_{121}$ because it was the only field where Original came out ahead in our first seven comparisons (Section~5).
+
+At 10k updates, training on 1,200 of the 14,641 rows left the networks near chance. With 7,320 rows, Solo already exceeded 99\% median accuracy. Recoded trailed Original by a median of 6.14 pp for $t=1$ and 3.15 pp for $t=2$. We wondered what happened between those extremes.
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=.84\linewidth]{figures/r3_f121.pdf}
+\caption{Nested $\F_{121}$ training sets at 10k updates. Lines show medians and bands the 10th--90th percentiles. None of ten primary tests rejects after Holm correction at .05.}
+\label{fig:samples}\end{figure}
+We started with 2,000 rows and expanded the training set up to 6,000, keeping the same 7,321 test rows throughout each run of the comparison. We repeated this on eight fresh seeds for each shear. Any improvement had to come on the very same problems (Fig.~\ref{fig:samples}).
+
+At 6,000 rows, Recoded reached about 98\% on both shears while Original stayed near 16\%. The median paired gains were 82.52 and 82.80 pp. Removing reversed pairs barely changed either number (Appendix~E).
+
+All eight seeds favored Recoded for both shears. Even unanimous wins give a two-sided sign test of $2/2^8=.0078125$, above the first Holm cutoff of .005 (adjusted $p=.078125$ for each). We treat the gains as descriptive. The 7,320-row study used different seeds and code, so we cannot locate where the advantage disappears.
+\subsection{How the network combines the operands}
+In our reproduction study, Hadamard reached 99\% joint accuracy in all 630 runs across three commutative tables at 70\% coverage. The additive MLP did so in 45 (Table~\ref{tab:methods}). Would the two also differ in how much recoding helped?
+
+On our fixed $\F_{49}$ target, Hadamard gained the most on every seed over 20k updates, and neither of the other networks gained much (Table~\ref{tab:area}, Fig.~\ref{fig:architectures}). With recoding the additive MLP got 99.79\% of training targets right and only 20.52\% on the test set. The Transformer scored 93.08\% and 18.98\%, respectively.
+\begin{table}[htbp]\centering\small
+\caption{Exploratory median recoding gain (pp) averaged over time using 57 evaluations through 20k. Intervals as in Table~\ref{tab:causal}. Wins count positive seed averages.}\label{tab:area}
+\begin{tabular}{lrrrr}\toprule Model & Test & Median interval & Unseen & Wins\\\midrule
+Hadamard MLP & 22.33 & $[14.89,23.99]$ & 23.61 & 10/10\\
+Additive MLP & $-0.04$ & $[-0.29,4.42]$ & 0.40 & 5/10\\
+Transformer & 0.19 & $[-0.50,0.99]$ & $-0.01$ & 6/10\\\bottomrule
+\end{tabular}\end{table}
+
+
+
+It is hard to tell from those three networks how much the multiplication itself matters. We therefore built two MLPs with a single ReLU and changed how they combined the inputs. The one that multiplied gained more from recoding at both learning rates. The size of that advantage varied sharply with the learning rate (Appendix~C).
+
+\textbf{What we would have missed.} The lead survived pairing seeds, keeping the target loss weight fixed and testing only pairs unseen in either order. Looking only at the last checkpoint or choosing either of the other networks would have hidden most of it.
+
+\section{What does the term count predict?}
+Our explanation makes a prediction about what the network learns. If the auxiliary task helps it pick up a useful product early, some benefit should last after we stop asking the extra question.
+
+We trained one network with the recoded label and another on the target alone. After 1,000 updates we reset both optimizers and gave both networks only the target for another 1,000. The first still led by 17.53 pp, so the advantage survived in the weights.
+
+To look for $bd$ directly, we ran a separate test. In the recoded model we removed hidden directions selected by a linear predictor of $bd$. The accuracy loss was 0.55 pp smaller than for matched random directions (Appendix~B). This gave us no clear evidence that the network relied on $bd$.
+
+Recall how $(3,1)$ and $(4,2)$ ended up together. Would any regrouping work? We shuffled the auxiliary labels, keeping class sizes fixed. The networks memorized the shuffle and reached 100\% median target training accuracy across ten fresh seeds. On pairs unseen in either order, both shuffled versions did worse than Solo (Fig.~\ref{fig:fit}). At 20k they still scored about 22\% on the test set (Appendix~B).
+
+\begin{figure}[htbp]\centering
+\includegraphics[width=.84\linewidth]{figures/controls.pdf}
+\caption{Median target accuracy across ten paired seeds. C1 is Recoded and C0 Original. Dashed R1 and R0 are the Shuffled arms. S is Solo.}
+\label{fig:fit}\end{figure}
+
+The number of changed labels gives us a useful check here. Since $f_k-f_j=(j-k)z_T$, two choices agree exactly where the target is zero. In $\F_{49}$ every nonzero choice changes the same 2,016 of 2,401 rows (Appendix~A).
+
+\textbf{Could we pick the winner in advance?} We compared $k=t$ with the original label, using $k=1$ as the alternative when $t=0$. At 2k we won four of seven comparisons and tied once at ceiling. The other two favored Original in $\F_{121}$ by 4.00 and 3.34 pp. Neither gap was significant after Holm correction (Appendix~A). Those results prompted the study in Section~4.4.
+
+For the four wins we tried every coefficient and Solo on fresh seeds (280 runs). Our choice beat Original on all ten seeds in each setting (primary Holm $p=.0078125$). Even picking the best alternative separately for each seed left our choice ahead in 40/40 comparisons overall and 39/40 on unseen pairs.
+
+Those four tables had already worked for us once. We next chose four new ways to write the inputs and outputs, called frames, using only the multiplication law. We required a unique nonzero minimizer. In one frame even Solo reached 100\%. In the other three our choice beat every alternative in 30/30 comparisons (29/30 unseen). The combined 70/70 is exploratory since we revisited four wins, omitted a ceiling frame and reused seeds.
+
+\textbf{Should three terms beat four?} If each extra product makes the task harder, we should see it even among the formulas we passed over. We grouped formulas by term count within each seed and compared median target accuracies. Two terms beat three in all seven settings, by 19.65--69.80 pp. To our surprise, four also beat three in all seven, by 0.80--22.48 pp (post-hoc, Fig.~\ref{fig:support}).
+
+The clue is in the term that disappears. In each of the four shears, every two- and four-term formula contains $bd$. Only the three-term formula drops it (Appendix~E). We therefore cannot separate the effect of losing that particular product from the effect of changing the count.
+
+The three new frames with a clear winner raised a related question. Every winning formula used matching coordinates. Yet requiring a unique nonzero minimizer already selects a diagonal matrix with probability $21/22$ at $p=5$ and $43/44$ at $p=7$ (Proposition~\ref{prop:selection}, post-hoc). To compare different products at the same term count, we built a table where the two shortest formulas tie.
+
+\textbf{Two ways to use two products.} In unsheared $\F_{49}$, let $D=ac+3bd$ collect the matching coordinates and $C=ad+bc$ the cross terms. We asked the network to predict $D-C$ and gave it $D+C$ as the auxiliary task. Subtract the target and only $2C$ remains. Add it and we get $2D$. These are the only two-term choices in $f_k=(1-k)D+(1+k)C$.
+
+On the first seed, the networks trained with $2D$ and $2C$ both got all 1,201 test problems right at 2k. Six more seeds ended the same way. Of the remaining three, two favored $2D$ and one favored $2C$ (exact $p=1$). We had waited too long to see much of a difference.
+
+We used those curves to choose an earlier checkpoint, 500 updates, then trained all four conditions ($2D$, $2C$, $D+C$ and Solo) again on ten fresh seeds. Both two-term labels beat $D+C$ every time. The median paired gains were 52.46 pp for $2D$ and 45.63 pp for $2C$ (Holm $p=.0059$ each).
+
+Across both batches, every run with either label reached 95\% by update 900. With $D+C$ the two medians were 1,650 and 1,600 (Appendix~\ref{app:tie}).
+
+\textbf{Back to the three networks.} The example in the introduction comes from seed 32004, selected after training (Appendix~\ref{app:tie}). The network that missed 397 new pairs at update 700 had been learning $D+C$. The one that missed nine had been learning $2C$. The third, trained on $2D$, missed 14.
+
+The network that made nine errors had an auxiliary formula with no $bd$ in it. It could learn quickly from the cross terms alone. We would have missed that result had we discarded the tie. Whether the network learned any shared product earlier, as we originally guessed, remains open.
+
+\section{Limitations and extensions}
+\textbf{When would we skip the extra task?} With 7,320 rows in $\F_{121}$, Solo already scored above 99\%. There was little room to improve, but that alone cannot explain why Recoded fell behind Original in those runs. One possibility is that the auxiliary gradient sometimes pushes against the target gradient. We would extend the nested study to 7,320 rows with the same seeds, code and test set and fewer primary comparisons.
+
+\textbf{Architecture and dimension.} The additive MLP may have memorized pairs, while the Transformer struggled even on training examples. Longer runs would let us compare them at matched training accuracy. In three dimensions our largest median gain was 2.19 pp (Appendix~C). We would try supervising the missing coordinate to see whether it helps transfer.
+
+\textbf{Could the original label catch up sooner?} Multiplying the recoded gradient by four raised median accuracy at 2k from 57.87\% to 92.92\% (Fig.~\ref{fig:speed_scale}). Trying the same multipliers with the original label and matched initial weights would tell us how much of the lead we could recover by changing the weight of the extra task.
+
+\textbf{Does the diagonal label do better?} At 500 updates $2D$ led by nearly 19 pp on seed 32002 and trailed by over 21 pp on seed 32003 (Table~\ref{tab:tie500}). It won seven of ten pairs, with a median lead of 3.62 pp ($p=.344$). The two short formulas consistently beat the original, but their relative order was less predictable. This test cannot establish equivalence. We would repeat the comparison in several tied frames.
+
+
+
+
+
+\section{Conclusion}
+The three networks in the introduction looked alike at two points, when they had memorized the training examples and when they could fill in the whole table. The difference was how long they spent in between. Had we checked only the Hadamard MLP's accuracy at 100k updates, we would have reported a difference of a quarter of a point. Measuring the wait for 95\% test accuracy gave us a 56\% reduction in median updates.
+
+For a new table, we would try the shortest auxiliary formulas first and compare them at the budget we expect to use. We would keep the longer candidates around too. Four products beat three in all seven settings on the ordered test and in six of seven on pairs unseen in either order. Counting products gave us a way to choose an extra question. We still cannot predict which of the features it teaches will help the network fill in the missing half of the table.
+
+\paragraph{Contributions and disclosure.} Josef Sarfati Korich designed the interventions, oversaw the protocols and ran experiments. Xingru Huang reviewed the proposal and code, submitted the proposal and revised the report. The authors ran the reproduction experiments (Table~\ref{tab:methods}). Arthur Campos Simoes, an external contributor, helped with that code and committed it (November 13--23). Claude and ChatGPT assisted with coding, analysis, verification, the follow-up training runs and manuscript drafting.
+\clearpage
+\begin{thebibliography}{99}\small
+\bibitem{power} A. Power et al. Grokking: Generalization beyond overfitting on small algorithmic datasets. arXiv:2201.02177, 2022.
+\bibitem{nanda} N. Nanda et al. Progress measures for grokking via mechanistic interpretability. ICLR, 2023.
+\bibitem{omnigrok} Z. Liu, E. J. Michaud and M. Tegmark. Omnigrok: Grokking beyond algorithmic data. ICLR, 2023.
+\bibitem{chughtai} B. Chughtai, L. Chan and N. Nanda. A toy model of universality: Reverse engineering how networks learn group operations. ICML, 2023.
+\bibitem{gromov} A. Gromov. Grokking modular arithmetic. arXiv:2301.02679, 2023.
+\bibitem{fda} P. J. Tikeng Notsawo, G. Dumas and G. Rabusseau. Grokking finite-dimensional algebra. ICML, 2026.
+\bibitem{caruana} R. Caruana. Multitask learning. Machine Learning, 28:41--75, 1997.
+\bibitem{standley} T. Standley et al. Which tasks should be learned together in multi-task learning? ICML, 2020.
+\bibitem{du} Y. Du et al. Adapting auxiliary losses using gradient similarity. arXiv:1812.02224, 2018.
+\bibitem{ecoc} T. G. Dietterich and G. Bakiri. Solving multiclass learning problems via error-correcting output codes. Journal of Artificial Intelligence Research, 2:263--286, 1995.
+\bibitem{unreal} M. Jaderberg et al. Reinforcement learning with unsupervised auxiliary tasks. ICLR, 2017.
+\bibitem{liu} Z. Liu et al. Towards understanding grokking: An effective theory of representation learning. NeurIPS, 2022.
+\end{thebibliography}
+
+\clearpage
+\appendix
+\section{Algebraic checks and frame selection}\label{app:math}
+
+\paragraph{How we change coordinates.} For a multiplication tensor $C$, we compute $V^{-1}C(Uu,Uv)$ with invertible $U,V\in\mathrm{GL}(n,\F_p)$. The matrix $U$ changes both inputs and $V$ sets the answer coordinates. A common basis change uses $U=V$. In the arbitrary frames below we choose them independently. We fix both matrices before comparing labels. In three dimensions we supervise only the first and last coordinates. We can recover both from the recoding, but the middle coordinate remains unobserved.
+
+
+\begin{proposition}[Selection of quadratic frames]\label{prop:selection}
+Let $p$ be an odd prime and sample input and answer bases independently and uniformly in $\mathrm{GL}(2,\F_p)$ for $\F_{p^2}$. Conditional on a unique nonzero minimizer in Eq.~\ref{eq:predictor}, its matrix is diagonal with probability
+\[
+             \frac{p^2-p+1}{p^2-p+2}.
+\]
+The remaining conditional probability is assigned to anti-diagonal matrices.
+\end{proposition}
+\begin{proof}[Proof of Proposition~\ref{prop:selection}]
+For input basis $e_1,e_2$, divide products by $e_1^2$, absorbing that factor into the random output functionals $A,B$. Write $z=e_2/e_1$, uniform outside $\F_p$. The symmetric matrix for $A-kB$ has entries $(11,12,22)$ given by evaluating that functional on $1,z,z^2$, respectively. It is nonsingular because multiplication by each nonzero element is bijective. Thus two entries are minimal whenever attainable.
+
+First allow $k=0$. Two independent output functionals span the dual space, and their nonzero combinations have the same kernel exactly when proportional. As $k$ varies, the kernels run once through all lines except $\ker B$, itself uniform among $p+1$ lines. Killing $z$ cancels both cross terms. If $z^2\notin\F_p$, the lines of $1,z,z^2$ are distinct. The diagonal solution is then unique unless the line of $z$ is excluded, in which case two three-entry forms tie. If $z^2\in\F_p$, killing either $1$ or $z$ gives a two-entry form. A unique winner occurs only when one of these two lines is excluded, leaving the other.
+
+Writing $z=a+bx$ with $b\ne0$ and $x^2=r$, the second case occurs exactly when $a=0$, with probability $1/p$. Hence the probabilities of unique diagonal and anti-diagonal solutions are respectively $(p^2-p+1)/[p(p+1)]$ and $1/[p(p+1)]$. Replacing $A$ by $A+cB$ shifts the winning index uniformly without changing its form. Excluding index zero therefore preserves their ratio.
+\end{proof}
+
+\paragraph{Enumeration.} Scaling $z=a+bx$ by $1/b$ preserves zero patterns. Each normalized $a+x$ represents equally many bases. Enumerating all $a$ and output frames gives 1,344 diagonal and 64 anti-diagonal unique nonzero winners in 2,400 cases at $p=5$, and 9,288 and 216 in 14,112 at $p=7$. The rest tie or select zero. The script \texttt{extra.py} also verifies $p=3,11$.
+
+\begin{proposition}
+For $q=p^n$, any training set of more than $q^2(2/p-1/p^2)$ distinct ordered pairs identifies a bilinear map from $\F_p^n\times\F_p^n$ to $\F_p^m$. The bound is sharp for $m\geq1$.
+\end{proposition}
+\begin{proof}
+If two maps differ, their difference in some output coordinate is $u^\top Dv$, with matrix rank $s\geq1$. For a fraction $p^{-s}$ of first operands $u^\top D=0$. For every other first operand the nonzero linear functional vanishes for exactly $1/p$ of second operands. Their agreement fraction is at most $p^{-s}+(1-p^{-s})/p\leq2/p-1/p^2$. A rank-one difference in one coordinate attains this bound, so its zero set is an ambiguous training set of the claimed size.
+\end{proof}
+For $\F_{49}$, any 638 distinct pairs suffice. Our 1,200 training pairs therefore single out one bilinear rule. The network still has to learn it, and its architecture allows many functions outside that class.
+
+\paragraph{First seven predictions.} At 2k the gains for $\F_{25}$ ($t=1,2$) and $\F_{49}$ ($t=2,3$) were 24.92, 12.78, 26.31 and 24.19 pp, respectively (each Holm $p=.0137$). Unsheared $\F_{49}$ tied at ceiling. In $\F_{121}$ ($t=1,2$) the medians were $-4.00$ and $-3.34$ pp (adjusted $p=.328,.688$).
+
+All nonzero recodings change the same rows even within a fixed training subset. Their matrices have the same rank and their classes have identical sizes on the full table (Proposition~1). Class sizes can differ on a training subset.
+
+In $\F_{49}$ the target is zero on $49+48\cdot7=385$ rows. Subtracting these from 2,401 leaves 2,016.
+
+\clearpage
+
+For each field in Table~\ref{tab:prediction}, we drew invertible $U,V$ from a fixed pseudorandom stream and kept the first two distinct tensors with a unique nonzero minimizer. We selected the frames using only the multiplication law.
+\begin{figure}[htbp]\centering
+\includegraphics[width=.78\linewidth]{figures/r3_frames.pdf}
+\caption{Target accuracy by coefficient. Points and bars show medians and 10th--90th percentiles over ten seeds. Rings mark the algebraic prediction.}
+\label{fig:frames}\end{figure}
+\begin{table}[htbp]\centering\small
+\caption{Coefficient prediction in the replication and new frames. Median paired gains (pp) over C0 and over the best alternative coefficient per seed. The latter is exploratory. Each row has ten seed blocks. The four primary arbitrary-frame comparisons form a separate Holm family.}
+\begin{tabular}{llrrrr}\toprule Setting & Field/frame & $k^*$ & vs. C0 & vs. best & Holm $p$\\\midrule
+Shear & $\F_{25},t=1$ & 1 & 28.43 & 25.88 & .0078\\
+ & $\F_{25},t=2$ & 2 & 17.89 & 15.81 & .0078\\
+ & $\F_{49},t=2$ & 2 & 27.60 & 16.28 & .0078\\
+ & $\F_{49},t=3$ & 3 & 23.90 & 23.02 & .0078\\\midrule
+Arbitrary & $\F_{25}$ / 1 & 1 & 18.69 & 13.74 & .0078\\
+ & $\F_{25}$ / 2 & 1 & 0.00 & 0.00 & 1.0000\\
+ & $\F_{49}$ / 1 & 6 & 31.02 & 19.44 & .0078\\
+ & $\F_{49}$ / 2 & 2 & 69.03 & 28.23 & .0078\\\bottomrule\end{tabular}
+\label{tab:prediction}\end{table}
+\clearpage
+\section{Supervision changes and evidence map}\label{app:switch}
+
+
+At 2k, median accuracy on unseen pairs was 55.71\% for Recoded, 30.15\% for Original, 26.80\% for Solo and 21.98\% and 21.20\% for the shuffled controls. Separate runs at 20k gave about 39\% for Solo, 93\% for Original and 98\% for Recoded.
+
+\textbf{How long did the head start last?} We gave one network the recoded task for its first 1,000 updates. A second network trained on the target alone. For the next 1,000 updates both saw only the target. The first network still led by 17.53 pp when we reset both optimizers (10/10 seeds) and by 16.86 pp when we kept their state.
+
+In an earlier study we kept AdamW's state. Switching from Original to Recoded gained 15.15 pp over continuing Original. Switching from Recoded to Solo beat Solo throughout by 18.40 pp but cost 9.49 pp relative to continuing Recoded.
+
+To test the role of the optimizer, we started both branches from the same weights at 1k and reset AdamW in one. Across six comparisons the smallest adjusted $p$ was .656. The data leave room for an optimizer effect. Figure~\ref{fig:switch} shows exploratory comparisons.
+\begin{figure}[htbp]\centering
+\includegraphics[width=.76\linewidth]{figures/switch_reset.pdf}
+\caption{Advantage of a recoded prefix over starting with the destination labels. Arms share switch weights. Reset clears moments and step counters. Dots represent seeds and diamonds medians (exploratory).}
+\label{fig:switch}\end{figure}
+
+\textbf{Did the network reuse a particular product?} We fitted ridge probes on training activations and removed three directions at a time from the centered final hidden layer. Removing directions associated with $ac$, $bd$ or $ad+bc$ gave nearly the same loss as removing a random subspace, averaged over five matched controls. The excess losses at 2k for Recoded were $-0.14,-0.55,-0.47$ pp, respectively. We matched activation energy and head sensitivity. Directions derived from the target cost 6.52 pp more, though the match was poorer. These probes leave the computation unresolved.
+
+\paragraph{Reading the archive.} The left column gives file identifiers. Counts include continuations, and several studies reuse seeds. We developed the interaction, curve summaries and frame-selection proof after seeing the original results.
+
+\begin{center}\small
+\begin{tabular}{llr}\toprule
+Batch & Purpose & Records\\\midrule
+B01/B02/B03/B04 & Horizon, gradient, shuffle, grouped split & 130\\
+B05/B06/B16 & Switching, gradient scale, long shuffles & 90\\
+B07 & Exploratory probes and ablations (excluded from totals) & 502 files\\
+B08/B09/B11 & Seven presentations and architecture comparison & 270\\
+E00/E01 & Numerical replay and coefficient replication & 283\\
+E02/E02F/E03/E04 & Sample sizes, gradient scale and long horizon & 170\\\midrule
+Round 3 mechanism/switch & Checkpoints and optimizer-state forks & 180\\
+Round 3 frames/dim3 & Quadratic and three-dimensional presentations & 440\\
+Round 3 f121/mixers & Nested sample sizes and optimization sensitivity & 384\\\bottomrule
+\end{tabular}
+\end{center}
+The two earlier archives contain 943 and 1,004 records. Each of the two follow-ups adds 40 runs. We replayed 30 saved models at four checkpoints each and recovered all 120 test counts. Retraining can still produce different weights.
+
+\clearpage
+\section{Reproduction study, architectural controls and replay checks}
+
+Both MLPs have width 128 and 35,456 parameters on $\F_{49}$. Each operand uses two untied 32-dimensional coordinate embeddings. The Transformer uses one pre-norm block, four heads, width 52 and mean pooling (34,802 parameters).
+\begin{figure}[htbp]\centering
+\includegraphics[width=.96\linewidth]{figures/architectures.pdf}
+\caption{Median paired gains at each logged step and time averages for individual seeds. Teal solid denotes Hadamard, orange dashed additive and blue dotted attention. Diamonds show medians.}\label{fig:architectures}\end{figure}
+\begin{table}[htbp]\centering\small
+\caption{Our reproduction study. Each cell gives the number of runs in which the additive / Hadamard MLP reached 99\% joint test accuracy within 20k updates. Each model had 210 runs per cell ($21$ bases $\times$ ten seeds). C and NC denote commutative and noncommutative.}
+\begin{tabular}{lrrr}\toprule Algebra & 50\% train & 70\% train & 90\% train\\\midrule
+Field & 10 / 118 & 19 / 210 & 168 / 210\\
+Dual numbers & 10 / 119 & 11 / 210 & 169 / 210\\
+Direct product & 10 / 113 & 15 / 210 & 175 / 210\\
+Associative, NC & 210 / 210 & 210 / 210 & 210 / 123\\
+Nonassoc., C & 0 / 66 & 7 / 190 & 170 / 210\\
+Nonassoc., NC & 0 / 12 & 0 / 84 & 66 / 203\\\bottomrule\end{tabular}
+\label{tab:methods}\end{table}
+
+The first three rows of Table~\ref{tab:methods} gave us a reason to study the Hadamard model more closely. At 70\% coverage it succeeded on every run across the field, dual numbers and direct product. The ranking reversed on the associative noncommutative table at 90\% coverage. There the additive MLP succeeded in 210 runs and Hadamard in 123.
+
+A joint score counts a prediction as wrong whenever either coordinate is wrong. For our recoding experiments we wanted to know whether the network improved on the coordinate we left alone. We therefore scored that coordinate separately and added a Transformer to the comparison. Its performance also depended on the table. On the direct product its recoded target accuracy reached 99.71\% at 2k.
+
+\textbf{Matching the two MLPs.} At learning rate .003 and decay .3, both models fit training data well but generalize poorly. At .01 and decay 1 the sum model also underfits. Parameter matching leaves differences in optimization and compute.
+
+In the matched networks, $h=\mathrm{ReLU}(W_2((Ae_u\star Be_v)/s))$. We either add the two projected vectors or multiply them element by element. We fix $s$ at the initial training-set RMS of the mixed vector. In the fresh grid at 10k the largest gap in gains was 26.77 pp (.003, decay 1, Table~\ref{tab:mixers}, Fig.~\ref{fig:mixers}). With six seeds even unanimity gives $p=.03125>.05/12$.
+\clearpage
+\begin{figure}[htbp]\centering
+\includegraphics[width=.82\linewidth]{figures/mixer_effects.pdf}
+\caption{Changing the mixer and optimizer settings. We show six seed-level C1--C0 target accuracy differences and their median (diamond) per model and optimizer setting. Product mixing gives the strongest descriptive recoding gains. None of the twelve primary contrasts rejects after Holm adjustment.}
+\label{fig:mixers}\end{figure}
+
+\begin{table}[htbp]\centering\small
+\caption{How sensitive is the recoding gain to learning rate and weight decay? Median paired C1--C0 target-accuracy differences (pp), six seeds per model and setting, 10k updates. Train/test columns are median C1 accuracies (\%) for matched sum and product. All primary Holm-adjusted contrasts are nonsignificant.}
+\begin{tabular}{rr|rrr|rr|rr}\toprule
+LR & WD & Sum & Product & Attn. & \multicolumn{2}{c|}{Sum C1} & \multicolumn{2}{c}{Product C1}\\
+ & & \multicolumn{3}{c|}{$\Delta$ test (pp)} & Train & Test & Train & Test\\\midrule
+.003 & .3 & -.29 & 4.33 & .21 & 98.38 & 16.44 & 100.00 & 24.85\\
+.003 & 1 & .21 & 27.10 & -.17 & 96.79 & 16.53 & 100.00 & 49.71\\
+.01 & .3 & .42 & 20.94 & 6.79 & 99.00 & 18.19 & 100.00 & 53.62\\
+.01 & 1 & .96 & 14.07 & -.25 & 89.75 & 19.40 & 99.96 & 86.93\\\bottomrule
+\end{tabular}
+\label{tab:mixers}\end{table}
+
+The paired product-minus-sum interactions are 4.50, 26.77, 20.15 and 14.03 pp in table order. They are medians of differences computed per seed, so subtracting displayed column medians generally gives a different value. In the earlier 48-run study the corresponding 4k interactions on rows unseen in either order were 38.12 pp at .01 and 3.61 pp at .003.
+
+At 4k, the gap in gains on the ordered test was 38.38 pp at .01 and 3.62 pp at .003.
+
+\paragraph{Replay sensitivity.} Ten of 30 same-seed target counts differ at 2k between original and long runs. On seed 4003 solo scored 359/1,201 versus 325 for both blocked arms. A replay gave 325 for all three. We kept the original data. Earlier weights are unavailable to diagnose the discrepancy.
+
+\paragraph{Three dimensions.} For two frames each of $\F_3[x]/(x^3-x-1)$ and upper-triangular $2\times2$ matrices over $\F_3$ (160 runs), median gains were $2.19,0.27,0.00,0.82$ pp, respectively (all Holm $p=1$). Only the first and last coordinates were supervised.
+\clearpage
+\section{Effect sizes, learning speed and gradient scale}
+\begin{figure}[htbp]\centering
+\includegraphics[width=.88\linewidth]{figures/forest.pdf}
+\caption{Median paired gains in target test accuracy. Rows 1--2 use seeds 4001--4010. Row 3 compares recoding with solo in a separate experiment (12001--12010). The first five rows use $\F_{49}$ at 2k unless marked. The last two use $\F_{121}$ at 6,000 training pairs and 10k updates. Whiskers are marginal median intervals using order statistics 2 and 9 of ten or 1 and 8 of eight (at least 97.85\% or 99.22\% coverage). They are unadjusted for multiplicity. The first row also equals the interaction because D0 and D1 agree.}\label{fig:forest}\end{figure}
+The 31.81 pp and 31.56 pp estimates use different seed blocks. To see why blocking provides no second estimate of the recoding effect on the same seeds, subtract the two blocked accuracies. They agree at every checkpoint, so $(C1-D1)-(C0-D0)=C1-C0$.\par
+
+To vary how much the auxiliary head contributes, we fed it $h_g=\operatorname{sg}(h)+g(h-\operatorname{sg}(h))$, where $\operatorname{sg}$ stops gradients. The head always sees $h$. Its gradient reaches the shared layers multiplied by $g$.
+
+Table~\ref{tab:causal} uses the second and ninth ordered differences among ten seeds. Under independent seed sampling these intervals cover the population median with probability at least $1-2(1+10)/2^{10}=97.85\%$. We never pool reused seeds as independent observations.
+\begin{figure}[htbp]\centering
+\includegraphics[width=.88\linewidth]{figures/speed_scale.pdf}
+\caption{Left, cumulative counts by the start of the first three consecutive recorded evaluations at or above 95\%. Solo never qualifies. Right, held-out scores at 2k by gradient multiplier, using D1 at zero and C1 at one. Positions are categorical. Gray lines follow seeds and diamonds show medians.}\label{fig:speed_scale}\end{figure}
+We can only date a crossing to a logged evaluation. Requiring three consecutive scores of at least 95\% moved the median start from 28,000 to 11,250 updates. The paired saving was 11,750, compared with 16,750 if we subtract the medians. The first crossing alone saved a median 10,750 updates per pair.
+
+We averaged each seed's lead by trapezoidal integration over the logged updates. At 100k Recoded and Original still beat Solo by 58.58 and 57.79 pp respectively.
+
+At 2k recoding raised auxiliary test accuracy by a median 69.73 pp and narrowed the target train--test gap from 70.69 to 41.96 pp. For $g=0,1,4,8$ median target accuracy reached 26.69, 57.87, 92.92 and 94.13\%. We also tested $.25,.5,2$. Individual curves need not increase throughout.
+
+
+
+
+
+
+
+
+
+\clearpage
+\section{Testing a stronger sparsity prediction}
+Does accuracy improve with each reduction in term count? We used the existing all-coefficient sweeps to examine this stronger claim after seeing the results. Within each seed and presentation we grouped formulas by term count and took the median target accuracy per group. The ceiling frame in $\F_{25}$ has no three-term candidate, leaving four shears and three arbitrary frames.
+\begin{figure}[htbp]\centering
+\includegraphics[width=.82\linewidth]{figures/support.pdf}
+\caption{Post-hoc comparison at 2k. Row labels identify field size and shear or frame number. Points are paired seed differences and diamonds are their medians. The axes differ. A positive gain favors the smaller term count. The two panels share the three-term comparator.}\label{fig:support}\end{figure}
+All seven ordered-test medians favor two over three terms (+19.65 to +69.80 pp), yet all seven favor four over three (three minus four ranges from $-22.48$ to $-0.80$ pp). Replacing each within-seed group median by a mean preserves the latter direction in all seven settings. On unseen orders, six of seven median contrasts still favor four over three. The exception is $\F_{25},t=1$ ($+1.57$ pp for three minus four).
+
+\paragraph{Which term disappears?} For $t\ne0$, setting $k=(r+t^2)/(2t)$ cancels $bd$ in Eq.~(3). Since $r$ is a nonsquare, this $k$ differs from $t$, so both cross terms remain. They always cancel together. The coefficient of $ac$ is one, leaving this as the only three-term choice. In all four shears, $bd$ also occurs in the target. Removing it changes both the count and the overlap. We checked all 166 choices of $(p,r,t,k)$ for $p=5,7$, nonsquare $r$ and $t\ne0$. The seven empirical comparisons reuse seeds.
+
+\paragraph{What the high sample-size medians conceal.} From 5k to 6k rows the gain rose for every seed (median increases 64.58 and 63.78 pp). At 6k gains ranged from 20.75 to 86.08 pp and 25.24 to 85.11 pp respectively. This exploratory comparison cannot locate a threshold.
+
+\paragraph{Training set size in $\F_{121}$.} At 6,000 rows the median accuracies for $t=1,2$ were 98.43\% and 98.57\% for Recoded, 16.45\% and 15.28\% for Original, and 18.06\% and 18.74\% for Solo. Gains over Original on unseen orders were 82.22 and 82.46 pp. The exploratory gains over Solo were 80.60 and 79.12 pp. In the separate 7,320-row study at 10k, Recoded trailed Original by 6.14 and 3.15 pp and Solo by 7.24 and 3.65 pp.
+\begin{figure}[htbp]\centering
+\includegraphics[width=.78\linewidth]{figures/nested.pdf}
+\caption{Predicted recoding versus C0 on the same 7,321 test rows within each seed. Each gray line connects one seed across training sizes. Green diamonds show medians. The same eight seed identifiers recur across panels.}\label{fig:nested}\end{figure}
+\clearpage
+\section{Two equally sparse labels}\label{app:tie}
+We used the same Hadamard model, split sizes, AdamW settings and batch schedule as in Section~4. The map $(D,C)\mapsto(D+C,D-C)$ is invertible modulo seven. We verified the labels on all 2,401 pairs.
+
+\textbf{Primary comparison.} Before training we specified one contrast at 2k, $2D-2C$, pairing initial weights, batches and splits. The two-sided exact sign test drops seven ties ($p=1$).
+\begin{table}[htbp]\centering\small
+\caption{Target test accuracy (\%) on 1,201 ordered pairs. The last two columns give $2D-2C$ in pp on the ordered test and on the subset with neither order in training. We computed differences before rounding.}
+\begin{tabular}{rrrrrrr}\toprule
+Seed & $2D$ & $2C$ & $D+C$ & Solo & Ordered gap & Unseen gap\\\midrule
+31001 & 100.00 & 100.00 & 99.67 & 35.55 & 0.00 & 0.00\\
+31002 & 100.00 & 98.75 & 100.00 & 28.64 & 1.25 & 2.13\\
+31003 & 94.59 & 100.00 & 74.94 & 20.15 & -5.41 & -5.74\\
+31004 & 100.00 & 100.00 & 98.92 & 25.23 & 0.00 & 0.00\\
+31005 & 100.00 & 100.00 & 91.26 & 24.40 & 0.00 & 0.00\\
+31006 & 100.00 & 100.00 & 100.00 & 26.39 & 0.00 & 0.00\\
+31007 & 99.33 & 98.83 & 99.08 & 28.56 & 0.50 & 0.45\\
+31008 & 100.00 & 100.00 & 98.00 & 28.64 & 0.00 & 0.00\\
+31009 & 100.00 & 100.00 & 99.17 & 24.65 & 0.00 & 0.00\\
+31010 & 100.00 & 100.00 & 96.17 & 24.81 & 0.00 & 0.00\\
+\midrule Median & 100.00 & 100.00 & 99.00 & 25.81 & 0.00 & 0.00\\\bottomrule
+\end{tabular}\end{table}
+\begin{figure}[htbp]\centering
+\includegraphics[width=.81\linewidth]{figures/tie.pdf}
+\caption{Median test accuracy. Median training accuracy reached 100\% in every arm at 2k.}\label{fig:tie}\end{figure}
+
+\textbf{What the endpoint missed.} After seeing the ceiling, we averaged each seed's ordered accuracy by trapezoidal integration over all 21 evaluations from update 1 to 2,000. Median paired gains over $D+C$ were 27.92 pp for $2D$ and 30.89 pp for $2C$. Directly comparing $2D$ with $2C$ gave a median paired gap of $+0.03$ pp. The second and ninth ordered differences were $-2.73$ and $+6.11$ pp. The first recorded crossing of 95\% came at updates 500--900 for $2D$ and 600--900 for $2C$. For $D+C$ the median was 1,650, with no crossing in two seeds. These summaries are exploratory.
+
+
+\clearpage
+\textbf{Second batch at 500 updates.} The 2k endpoint could not separate the labels, so we wrote a second protocol before training ten new seed blocks (32001--32010) with the same code and settings. The primary family has three contrasts on ordered test accuracy at update 500, with Holm correction for $2D-(D+C)$, $2C-(D+C)$ and $2D-2C$.
+
+Medians were 82.14\% for $2D$, 73.52\% for $2C$, 26.69\% for $D+C$ and 21.32\% for Solo (Table~\ref{tab:tie500}). Both two-term labels beat $D+C$ in 10/10 pairs (median 52.46 and 45.63 pp, raw $p=.0020$, Holm $p=.0059$). $2D-2C$ had median $+3.62$ pp, seven wins and three losses ($p=.344$), with second and ninth ordered differences $-3.50$ and $+15.40$ pp.
+
+On pairs unseen in either order the three medians were 50.35, 43.48 and 4.77 pp. At 2k nine of ten $2D$--$2C$ pairs tied. First recorded crossings of 95\% were 500--800 for $2D$ and 600--900 for $2C$, with a median of 1,600 for $D+C$. Before training, a replay of the four archived runs of seed 31001 reproduced their recorded test counts exactly.
+
+\begin{table}[htbp]\centering\small
+\caption{Second batch. Target test accuracy (\%) at update 500 on 1,201 ordered pairs. The last column gives $2D-2C$ in pp, computed before rounding.}\label{tab:tie500}
+\begin{tabular}{lrrrrr}\toprule Seed & $2D$ & $2C$ & $D+C$ & Solo & Gap\\\midrule
+32001 & 94.17 & 90.26 & 31.31 & 19.07 & $+3.91$\\
+32002 & 95.75 & 77.02 & 26.39 & 22.06 & $+18.73$\\
+32003 & 48.54 & 70.03 & 23.48 & 16.74 & $-21.48$\\
+32004 & 71.52 & 69.44 & 29.14 & 21.57 & $+2.08$\\
+32005 & 72.36 & 69.03 & 24.31 & 22.06 & $+3.33$\\
+32006 & 83.85 & 87.34 & 26.98 & 21.15 & $-3.50$\\
+32007 & 83.76 & 68.36 & 26.14 & 22.73 & $+15.40$\\
+32008 & 93.17 & 79.43 & 30.14 & 20.07 & $+13.74$\\
+32009 & 80.52 & 81.10 & 37.30 & 19.15 & $-0.58$\\
+32010 & 72.36 & 57.29 & 24.56 & 21.48 & $+15.07$\\
+\midrule Median & 82.14 & 73.52 & 26.69 & 21.32 & $+3.62$\\\bottomrule
+\end{tabular}\end{table}
+
+\paragraph{Checking the example in Section~5.} In the second batch, take seed 32004 and read the target counts for K6 ($2D$), K1 ($2C$) and K0 ($D+C$) in that order. At update 200 all three training counts are 1,200. At update 700 the full test counts are 1,184, 1,190 and 467 out of 1,201. Dropping pairs seen in reverse leaves 624, 629 and 241 out of 638. All three full test counts reach 1,201 at update 2,000. We selected this example to illustrate convergence to a common endpoint. The comparisons in Table~\ref{tab:tie500} use all ten seeds.
+
+\section{Reproducibility}
+The \href{https://github.com/JosefKorich/auxiliary-label-recoding}{\underline{public GitHub repository}} contains the code, saved runs and checkpoints. Clone the repository, install the versions listed in the README and run \texttt{bash reproduce.sh} from the repository root.
+
+The script checks the algebra and both sets of 40 runs from Section~5. It regenerates Figure~\ref{fig:tie} and checks the seed scores behind Table~\ref{tab:tie500} at update 500. It then rebuilds the first 12 figures, recomputes 132 contrasts and replays 120 checkpoint evaluations. None of these steps requires retraining.
+\end{document}
