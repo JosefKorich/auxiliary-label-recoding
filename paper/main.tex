@@ -491,7 +491,7 @@ On pairs unseen in either order the three medians were 50.35, 43.48 and 4.77 pp.
 \midrule Median & 82.14 & 73.52 & 26.69 & 21.32 & $+3.62$\\\bottomrule
 \end{tabular}\end{table}
 
-\paragraph{Checking the example in Section~5.} In the second batch, take seed 32004 and read the target counts for K6 ($2D$), K1 ($2C$) and K0 ($D+C$) in that order. At update 200 all three training counts are 1,200. At update 700 the full test counts are 1,184, 1,190 and 467 out of 1,201. Dropping pairs seen in reverse leaves 624, 629 and 241 out of 638. All three full test counts reach 1,201 at update 2,000. We selected this example to illustrate convergence to a common endpoint. The comparisons in Table~\ref{tab:tie500} use all ten seeds.
+\paragraph{Checking the example from the introduction.} In the second batch, take seed 32004 and read the target counts for K6 ($2D$), K1 ($2C$) and K0 ($D+C$) in that order. At update 200 all three training counts are 1,200. At update 700 the full test counts are 1,184, 1,190 and 467 out of 1,201. Dropping pairs seen in reverse leaves 624, 629 and 241 out of 638. All three full test counts reach 1,201 at update 2,000. We selected this example to illustrate convergence to a common endpoint. The comparisons in Table~\ref{tab:tie500} use all ten seeds.
 
 \section{Reproducibility}
 The \href{https://github.com/JosefKorich/auxiliary-label-recoding}{\underline{public GitHub repository}} contains the code, saved runs and checkpoints. Clone the repository, install the versions listed in the README and run \texttt{bash reproduce.sh} from the repository root.
